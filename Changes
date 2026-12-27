@@ -11,7 +11,7 @@ Revision history for OpenTelemetry-SDK
       by default. It now exports through a subprocess of its own, spawned on
       the first record, instead of running in an event loop, so processes that
       don't run one are no longer blocked by the export step.
-      Locks are now OpenTelemetry::SDK::Lock objects that rebuild themselves
+      Locks are now wrapped with Proc::ForkSafe, which recreates them
       transparently in a forked process, so providers inherited across a
       fork keep working without any child-initialisation step.
       The configure functions now set $SIG{PIPE} to IGNORE (unless the

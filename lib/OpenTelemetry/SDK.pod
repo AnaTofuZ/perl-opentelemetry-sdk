@@ -609,7 +609,7 @@ requires it. Invalid or unrecognised input will be logged and will be ignored.
 
 The SDK is safe to use after a L<perlfunc/fork>. Locks created in the parent
 process are rebuilt transparently in the child when first used there (see
-L<OpenTelemetry::SDK::Lock>), so providers inherited across a fork keep
+L<Proc::ForkSafe>), so providers inherited across a fork keep
 working without any child-initialisation step. Batch processors do not
 reuse the export child they inherited from the parent: the forked process
 closes the inherited pipes and spawns a fresh export child for its next

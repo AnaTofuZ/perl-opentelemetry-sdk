@@ -20,12 +20,13 @@ class OpenTelemetry::Processor::Batch :does(OpenTelemetry::Processor) {
     use Future::AsyncAwait;
     use IO::Async::Channel ();
     use IO::Handle ();
+    use Mutex;
     use OpenTelemetry::Common qw( config timeout_timestamp maybe_timeout );
     use OpenTelemetry::Constants -export;
-    use OpenTelemetry::SDK::Lock;
     use OpenTelemetry::X;
     use OpenTelemetry;
     use POSIX qw( _exit sysconf _SC_OPEN_MAX WNOHANG );
+    use Proc::ForkSafe;
     use Scalar::Util 'blessed';
     use Socket qw( AF_UNIX SOCK_STREAM );
     use Time::HiRes qw( CLOCK_MONOTONIC clock_gettime sleep );
@@ -126,7 +127,7 @@ class OpenTelemetry::Processor::Batch :does(OpenTelemetry::Processor) {
     field $schedule_delay   :param //= config('BSP_SCHEDULE_DELAY')        //  5_000;
     field $exporter         :param;
 
-    field $lock = OpenTelemetry::SDK::Lock->new;
+    field $lock = Proc::ForkSafe->wrap( sub { Mutex->new } );
 
     field $done :reader;
     field $created_pid = $$;
@@ -665,8 +666,8 @@ class OpenTelemetry::Processor::Batch :does(OpenTelemetry::Processor) {
             my $count = @items;
 
             my $handover = sub {
-                $lock->enter(
-                    sub {
+                $lock->call(
+                    enter => sub {
                         $self->_ensure_export_child;
                         $self->_transact( 'DATA', \@items );
                     }
@@ -732,8 +733,8 @@ class OpenTelemetry::Processor::Batch :does(OpenTelemetry::Processor) {
             my $id = ++$ack_seq;
             my ( $state, $frame );
             try {
-                ( $state, $frame ) = $lock->enter(
-                    sub {
+                ( $state, $frame ) = $lock->call(
+                    enter => sub {
                         $self->_transact( 'SHUTDOWN', \@shutdown_args, 1, $id, $ack_wait );
                     }
                 );
@@ -786,8 +787,8 @@ class OpenTelemetry::Processor::Batch :does(OpenTelemetry::Processor) {
         my $id = ++$ack_seq;
         my ( $state, $frame );
         try {
-            ( $state, $frame ) = $lock->enter(
-                sub {
+            ( $state, $frame ) = $lock->call(
+                enter => sub {
                     $self->_ensure_export_child;
                     $self->_transact( 'FLUSH', \@flush_args, 1, $id, $ack_wait );
                 }
@@ -829,8 +830,8 @@ class OpenTelemetry::Processor::Batch :does(OpenTelemetry::Processor) {
 
         my $state;
         try {
-            $lock->enter(
-                sub {
+            $lock->call(
+                enter => sub {
                     ( $state ) =
                         $self->_transact( 'SHUTDOWN', [ $timeout ], 1, $id, $timeout );
                 }

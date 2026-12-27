@@ -47,7 +47,7 @@ After that, the forked process works as if the processor had been created
 in it: the next record received spawns a fresh export child of its own,
 so a forked process also exports in the background rather than blocking
 on the export. The locks used internally are recreated in the child
-transparently, see L<OpenTelemetry::SDK::Lock>.
+transparently, see L<Proc::ForkSafe>.
 
 The export child itself is forked from the middle of whatever the
 emitting process was doing, so it closes every descriptor it inherited

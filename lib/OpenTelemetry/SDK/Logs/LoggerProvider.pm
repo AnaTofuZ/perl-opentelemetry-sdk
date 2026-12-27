@@ -9,14 +9,15 @@ class OpenTelemetry::SDK::Logs::LoggerProvider
     :isa(OpenTelemetry::Logs::LoggerProvider)
 {
     use Future::AsyncAwait;
+    use Mutex;
     use OpenTelemetry::Common qw( timeout_timestamp maybe_timeout );
     use OpenTelemetry::Constants -export;
     use OpenTelemetry::SDK::InstrumentationScope;
-    use OpenTelemetry::SDK::Lock;
     use OpenTelemetry::SDK::Logs::Logger;
     use OpenTelemetry::SDK::Logs::LogRecord;
     use OpenTelemetry::SDK::Resource;
     use OpenTelemetry::Trace;
+    use Proc::ForkSafe;
     use Time::HiRes 'time';
 
     field $resource :param //= OpenTelemetry::SDK::Resource->new;
@@ -24,8 +25,8 @@ class OpenTelemetry::SDK::Logs::LoggerProvider
     field %registry;
     field @processors;
 
-    field $lock          //= OpenTelemetry::SDK::Lock->new;
-    field $registry_lock //= OpenTelemetry::SDK::Lock->new;
+    field $lock          //= Proc::ForkSafe->wrap( sub { Mutex->new } );
+    field $registry_lock //= Proc::ForkSafe->wrap( sub { Mutex->new } );
 
     my $logger = OpenTelemetry::Common::internal_logger;
 
@@ -77,7 +78,7 @@ class OpenTelemetry::SDK::Logs::LoggerProvider
             )
             : $resource;
 
-        $registry_lock->enter( sub {
+        $registry_lock->call( enter => sub {
             my $key
                 = $defaults{instrumentation_scope}->to_string
                 . '-'
@@ -114,8 +115,8 @@ class OpenTelemetry::SDK::Logs::LoggerProvider
     async method shutdown ( $timeout = undef ) {
         return EXPORT_RESULT_SUCCESS if $stopped;
 
-        $lock->enter(
-            sub {
+        $lock->call(
+            enter => sub {
                 $stopped = 1;
                 $self->$atomic_call_on_processors( shutdown => $timeout );
             }
@@ -125,8 +126,8 @@ class OpenTelemetry::SDK::Logs::LoggerProvider
     async method force_flush ( $timeout = undef ) {
         return EXPORT_RESULT_SUCCESS if $stopped;
 
-        $lock->enter(
-            sub {
+        $lock->call(
+            enter => sub {
                 $self->$atomic_call_on_processors( 'force_flush', $timeout );
             }
         );
@@ -150,8 +151,8 @@ class OpenTelemetry::SDK::Logs::LoggerProvider
         return $logger->warn("Attempted to add a $candidate log record processor to a LoggerProvider more than once")
             if $seen{$candidate};
 
-        $lock->enter(
-            sub { push @processors, $processor }
+        $lock->call(
+            enter => sub { push @processors, $processor }
         );
 
         $self;

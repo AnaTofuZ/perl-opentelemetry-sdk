@@ -11,11 +11,11 @@ class OpenTelemetry::SDK::Trace::TracerProvider :isa(OpenTelemetry::Trace::Trace
     use Feature::Compat::Try;
     use Future::AsyncAwait;
     use List::Util 'any';
+    use Mutex;
     use OpenTelemetry::Common qw( config timeout_timestamp maybe_timeout );
     use OpenTelemetry::Constants -export;
     use OpenTelemetry::Propagator::TraceContext::TraceFlags;
     use OpenTelemetry::SDK::InstrumentationScope;
-    use OpenTelemetry::SDK::Lock;
     use OpenTelemetry::SDK::Resource;
     use OpenTelemetry::SDK::Trace::Sampler::AlwaysOff;
     use OpenTelemetry::SDK::Trace::Sampler::AlwaysOn;
@@ -25,6 +25,7 @@ class OpenTelemetry::SDK::Trace::TracerProvider :isa(OpenTelemetry::Trace::Trace
     use OpenTelemetry::SDK::Trace::SpanLimits;
     use OpenTelemetry::SDK::Trace::Tracer;
     use OpenTelemetry::Trace::SpanContext;
+    use Proc::ForkSafe;
 
     field $sampler      :param = undef;
     field $id_generator :param = 'OpenTelemetry::Trace';
@@ -34,8 +35,8 @@ class OpenTelemetry::SDK::Trace::TracerProvider :isa(OpenTelemetry::Trace::Trace
     field %registry;
     field @processors;
 
-    field $lock          //= OpenTelemetry::SDK::Lock->new;
-    field $registry_lock //= OpenTelemetry::SDK::Lock->new;
+    field $lock          //= Proc::ForkSafe->wrap( sub { Mutex->new } );
+    field $registry_lock //= Proc::ForkSafe->wrap( sub { Mutex->new } );
 
     my $logger = OpenTelemetry::Common::internal_logger;
 
@@ -161,7 +162,7 @@ class OpenTelemetry::SDK::Trace::TracerProvider :isa(OpenTelemetry::Trace::Trace
             )
             : $resource;
 
-        $registry_lock->enter( sub {
+        $registry_lock->call( enter => sub {
             my $key
                 = $defaults{scope}->to_string
                 . '-'
@@ -196,8 +197,8 @@ class OpenTelemetry::SDK::Trace::TracerProvider :isa(OpenTelemetry::Trace::Trace
     async method shutdown ( $timeout = undef ) {
         return EXPORT_RESULT_SUCCESS if $stopped;
 
-        $lock->enter(
-            sub {
+        $lock->call(
+            enter => sub {
                 $stopped = 1;
                 $self->$atomic_call_on_processors( shutdown => $timeout );
             }
@@ -207,8 +208,8 @@ class OpenTelemetry::SDK::Trace::TracerProvider :isa(OpenTelemetry::Trace::Trace
     async method force_flush ( $timeout = undef ) {
         return EXPORT_RESULT_SUCCESS if $stopped;
 
-        $lock->enter(
-            sub {
+        $lock->call(
+            enter => sub {
                 $self->$atomic_call_on_processors( force_flush => $timeout );
             }
         );
@@ -216,7 +217,7 @@ class OpenTelemetry::SDK::Trace::TracerProvider :isa(OpenTelemetry::Trace::Trace
 
 
     method add_span_processor ($processor) {
-        $lock->enter( sub {
+        $lock->call( enter => sub {
             return $logger->warn('Attempted to add a span processor to a TracerProvider after shutdown')
                 if $stopped;
 

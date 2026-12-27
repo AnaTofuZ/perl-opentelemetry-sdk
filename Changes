@@ -48,6 +48,10 @@ Revision history for OpenTelemetry-SDK
       specify it. Records dropped from a full queue are reported to
       report_dropped (reason buffer-full) through the next acknowledgement
       instead.
+    * The export subprocess now exports the records it still holds if the
+      emitting process exits without calling shutdown. It ignores HUP, INT,
+      QUIT and TERM, so signals sent to the process group do not stop it
+      from doing so.
     * The batch processor subprocesses are named otel-batch-(logs|spans) so
       they can be easily identified.
 

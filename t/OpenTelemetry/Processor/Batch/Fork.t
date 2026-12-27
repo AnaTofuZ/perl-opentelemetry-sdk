@@ -5,6 +5,7 @@ use Test2::V0;
 use File::Temp 'tempfile';
 use Feature::Compat::Try;
 use POSIX '_exit';
+use Time::HiRes qw( sleep time );
 
 use OpenTelemetry::Constants -trace_export;
 use OpenTelemetry::Processor::Batch;
@@ -56,12 +57,22 @@ if ( !$child ) {
 waitpid $child, 0;
 is $?, 0, 'the forked child used the processor without blocking';
 
+# The child exited without a shutdown, so its export child shuts the exporter
+# down on its own, some time after the child is gone.
+my $deadline = time + 10;
+while ( time < $deadline ) {
+    last if grep { $_->[0] eq 'shutdown' } $exporter->calls->@*;
+    sleep 0.05;
+}
+
 # The child exported its batch and nothing else: the records the
 # parent had sent to its own export child are still pending there, and
 # must not be sent twice.
 is $exporter->calls, [
     [ 'export', [ { child => 1 }, { child => 2 }, { child => 3 } ], 30_000 ],
     [ 'force_flush' ],
+    [ 'force_flush' ],
+    [ 'shutdown' ],
 ], 'the child exported exactly its own records';
 
 $exporter->reset;

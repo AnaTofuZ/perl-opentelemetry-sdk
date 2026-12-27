@@ -63,6 +63,11 @@ likely) would otherwise run inside the subprocess on the next signal,
 done against the wrong process's state. Without it, signals do what they
 would have done before the application took them over.
 
+If the emitting process exits without calling L</shutdown>, the export child
+exports the records it still holds, for up to the exporter timeout, and then
+exits. So that it has a chance to do this when a signal is sent to the whole
+process group, the export child ignores C<HUP>, C<INT>, C<QUIT>, and C<TERM>.
+
 =head1 METHODS
 
 This class implements the L<OpenTelemetry::Processor> role. Please consult

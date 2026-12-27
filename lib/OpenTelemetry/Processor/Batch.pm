@@ -229,6 +229,10 @@ class OpenTelemetry::Processor::Batch :does(OpenTelemetry::Processor) {
             local $SIG{PIPE}    = 'IGNORE';
             local $SIG{__DIE__} = 'DEFAULT';
 
+            # These are often sent to the whole process group. The child
+            # leaves when its owner does, after exporting what is left.
+            local @SIG{qw( HUP INT QUIT TERM )} = ('IGNORE') x 4;
+
             $0 = $self->procname;
 
             $self->_export_child(
@@ -429,6 +433,24 @@ class OpenTelemetry::Processor::Batch :does(OpenTelemetry::Processor) {
                     last;
                 }
             };
+
+            # The owner exited without a shutdown (as preforking servers
+            # do when they retire a worker), so nobody else can export
+            # these records.
+            if ( !defined $command ) {
+                my $deadline =
+                    clock_gettime(CLOCK_MONOTONIC) + $exporter_timeout / 1000;
+
+                while ( @queue ) {
+                    my $remaining = $deadline - clock_gettime(CLOCK_MONOTONIC);
+                    last if $remaining <= 0;
+                    $export_batch->( [ $remaining ] );
+                }
+
+                $sync_call->( sub { $exporter->force_flush } );
+                $sync_call->( sub { $exporter->shutdown } );
+                last;
+            }
 
             my ( $type, $args, $want_ack, $id ) =
                 ref $command eq 'ARRAY' ? $command->@* : ();
